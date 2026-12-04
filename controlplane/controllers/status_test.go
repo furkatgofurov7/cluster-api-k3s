@@ -23,9 +23,9 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util/collections"
 	"sigs.k8s.io/cluster-api/util/conditions"
-	v1beta2conditions "sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions/v1beta2"
+	v1beta1conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
 
-	controlplanev1 "github.com/k3s-io/cluster-api-k3s/controlplane/api/v1beta2"
+	controlplanev1 "github.com/k3s-io/cluster-api-k3s/controlplane/api/v1beta3"
 )
 
 func machineWithConditions(name string, conds ...metav1.Condition) *clusterv1.Machine {
@@ -41,7 +41,7 @@ func machineWithConditions(name string, conds ...metav1.Condition) *clusterv1.Ma
 	return m
 }
 
-func TestSetV1Beta2Replicas(t *testing.T) {
+func TestSetReplicas(t *testing.T) {
 	g := NewWithT(t)
 
 	kcp := &controlplanev1.KThreesControlPlane{}
@@ -59,15 +59,15 @@ func TestSetV1Beta2Replicas(t *testing.T) {
 		machineWithConditions("m3"),
 	)
 
-	setV1Beta2Replicas(kcp, machines)
+	setReplicas(kcp, machines)
 
-	g.Expect(kcp.Status.V1Beta2).ToNot(BeNil())
-	g.Expect(kcp.Status.V1Beta2.ReadyReplicas).To(Equal(ptr.To(int32(2))))
-	g.Expect(kcp.Status.V1Beta2.AvailableReplicas).To(Equal(ptr.To(int32(1))))
-	g.Expect(kcp.Status.V1Beta2.UpToDateReplicas).To(Equal(ptr.To(int32(1))))
+	g.Expect(kcp.Status.Replicas).To(Equal(ptr.To(int32(3))))
+	g.Expect(kcp.Status.ReadyReplicas).To(Equal(ptr.To(int32(2))))
+	g.Expect(kcp.Status.AvailableReplicas).To(Equal(ptr.To(int32(1))))
+	g.Expect(kcp.Status.UpToDateReplicas).To(Equal(ptr.To(int32(1))))
 }
 
-func TestSetAvailableV1Beta2Condition(t *testing.T) {
+func TestSetAvailableCondition(t *testing.T) {
 	tests := []struct {
 		name           string
 		initialized    bool
@@ -109,9 +109,9 @@ func TestSetAvailableV1Beta2Condition(t *testing.T) {
 			name:        "preserve the existing condition if the workload cluster can't be read",
 			initialized: true,
 			existing: &metav1.Condition{
-				Type:   controlplanev1.KThreesControlPlaneAvailableV1Beta2Condition,
+				Type:   controlplanev1.KThreesControlPlaneAvailableCondition,
 				Status: metav1.ConditionTrue,
-				Reason: controlplanev1.KThreesControlPlaneAvailableV1Beta2Reason,
+				Reason: controlplanev1.KThreesControlPlaneAvailableReason,
 			},
 			expectedStatus: metav1.ConditionTrue,
 		},
@@ -122,37 +122,37 @@ func TestSetAvailableV1Beta2Condition(t *testing.T) {
 
 			kcp := &controlplanev1.KThreesControlPlane{}
 			if tt.initialized {
-				kcp.Status.Initialized = true
+				kcp.Status.Initialization.ControlPlaneInitialized = ptr.To(true)
 			}
 			if tt.deleting {
 				kcp.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 			}
 			if tt.existing != nil {
-				v1beta2conditions.Set(kcp, *tt.existing)
+				conditions.Set(kcp, *tt.existing)
 			}
 
-			setAvailableV1Beta2Condition(kcp, tt.readyNodes)
+			setAvailableCondition(kcp, tt.readyNodes)
 
-			c := v1beta2conditions.Get(kcp, controlplanev1.KThreesControlPlaneAvailableV1Beta2Condition)
+			c := conditions.Get(kcp, controlplanev1.KThreesControlPlaneAvailableCondition)
 			g.Expect(c).ToNot(BeNil())
 			g.Expect(c.Status).To(Equal(tt.expectedStatus))
 		})
 	}
 }
 
-func TestSetInitializedV1Beta2Condition(t *testing.T) {
+func TestSetInitializedCondition(t *testing.T) {
 	g := NewWithT(t)
 
 	kcp := &controlplanev1.KThreesControlPlane{}
-	setInitializedV1Beta2Condition(kcp)
-	g.Expect(v1beta2conditions.IsFalse(kcp, controlplanev1.KThreesControlPlaneInitializedV1Beta2Condition)).To(BeTrue())
+	setInitializedCondition(kcp)
+	g.Expect(conditions.IsFalse(kcp, controlplanev1.KThreesControlPlaneInitializedCondition)).To(BeTrue())
 
-	kcp.Status.Initialized = true
-	setInitializedV1Beta2Condition(kcp)
-	g.Expect(v1beta2conditions.IsTrue(kcp, controlplanev1.KThreesControlPlaneInitializedV1Beta2Condition)).To(BeTrue())
+	kcp.Status.Initialization.ControlPlaneInitialized = ptr.To(true)
+	setInitializedCondition(kcp)
+	g.Expect(conditions.IsTrue(kcp, controlplanev1.KThreesControlPlaneInitializedCondition)).To(BeTrue())
 }
 
-func TestSetScalingV1Beta2Conditions(t *testing.T) {
+func TestSetScalingConditions(t *testing.T) {
 	tests := []struct {
 		name                string
 		replicas            *int32
@@ -198,30 +198,43 @@ func TestSetScalingV1Beta2Conditions(t *testing.T) {
 				machines.Insert(machineWithConditions(string(rune('a' + i))))
 			}
 
-			setScalingUpV1Beta2Condition(kcp, machines)
-			setScalingDownV1Beta2Condition(kcp, machines)
+			setScalingUpCondition(kcp, machines)
+			setScalingDownCondition(kcp, machines)
 
-			g.Expect(v1beta2conditions.Get(kcp, controlplanev1.KThreesControlPlaneScalingUpV1Beta2Condition).Status).To(Equal(tt.expectedScalingUp))
-			g.Expect(v1beta2conditions.Get(kcp, controlplanev1.KThreesControlPlaneScalingDownV1Beta2Condition).Status).To(Equal(tt.expectedScalingDown))
+			g.Expect(conditions.Get(kcp, controlplanev1.KThreesControlPlaneScalingUpCondition).Status).To(Equal(tt.expectedScalingUp))
+			g.Expect(conditions.Get(kcp, controlplanev1.KThreesControlPlaneScalingDownCondition).Status).To(Equal(tt.expectedScalingDown))
 		})
 	}
 }
 
-func TestSetRollingOutV1Beta2Condition(t *testing.T) {
+func TestSetV1Beta1ResizedCondition(t *testing.T) {
+	g := NewWithT(t)
+
+	kcp := &controlplanev1.KThreesControlPlane{Spec: controlplanev1.KThreesControlPlaneSpec{Replicas: ptr.To(int32(3))}}
+	setV1Beta1ResizedCondition(kcp, collections.FromMachines(machineWithConditions("m1")))
+
+	// The deprecated v1beta1 condition is stored in status.deprecated.v1beta1.conditions.
+	g.Expect(v1beta1conditions.IsFalse(kcp, controlplanev1.ResizedV1Beta1Condition)).To(BeTrue())
+	g.Expect(v1beta1conditions.GetReason(kcp, controlplanev1.ResizedV1Beta1Condition)).To(Equal(controlplanev1.ScalingUpV1Beta1Reason))
+	g.Expect(kcp.Status.Deprecated.V1Beta1.Conditions).To(HaveLen(1))
+	g.Expect(kcp.Status.Conditions).To(BeEmpty())
+}
+
+func TestSetRollingOutCondition(t *testing.T) {
 	g := NewWithT(t)
 
 	kcp := &controlplanev1.KThreesControlPlane{}
 	upToDate := machineWithConditions("m1",
 		metav1.Condition{Type: clusterv1.MachineUpToDateCondition, Status: metav1.ConditionTrue, Reason: "UpToDate"},
 	)
-	setRollingOutV1Beta2Condition(kcp, collections.FromMachines(upToDate))
-	g.Expect(v1beta2conditions.IsFalse(kcp, controlplanev1.KThreesControlPlaneRollingOutV1Beta2Condition)).To(BeTrue())
+	setRollingOutCondition(kcp, collections.FromMachines(upToDate))
+	g.Expect(conditions.IsFalse(kcp, controlplanev1.KThreesControlPlaneRollingOutCondition)).To(BeTrue())
 
 	notUpToDate := machineWithConditions("m2",
 		metav1.Condition{Type: clusterv1.MachineUpToDateCondition, Status: metav1.ConditionFalse, Reason: "NotUpToDate", Message: "* Version v1.32.0+k3s1, v1.33.0+k3s1 required"},
 	)
-	setRollingOutV1Beta2Condition(kcp, collections.FromMachines(upToDate, notUpToDate))
-	c := v1beta2conditions.Get(kcp, controlplanev1.KThreesControlPlaneRollingOutV1Beta2Condition)
+	setRollingOutCondition(kcp, collections.FromMachines(upToDate, notUpToDate))
+	c := conditions.Get(kcp, controlplanev1.KThreesControlPlaneRollingOutCondition)
 	g.Expect(c.Status).To(Equal(metav1.ConditionTrue))
 	g.Expect(c.Message).To(Equal("Rolling out 1 not up-to-date replicas\n* Version v1.32.0+k3s1, v1.33.0+k3s1 required"))
 }

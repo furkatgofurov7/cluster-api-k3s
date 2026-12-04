@@ -62,7 +62,9 @@ providers:
       - sourcePath: "../data/infrastructure-docker/cluster-template-md-remediation.yaml"
       - sourcePath: "../data/infrastructure-docker/cluster-template-v1beta1.yaml"
       - sourcePath: "../data/infrastructure-docker/cluster-template-topology.yaml"
+      - sourcePath: "../data/infrastructure-docker/cluster-template-topology-v1beta2.yaml"
       - sourcePath: "../data/infrastructure-docker/clusterclass-k3s.yaml"
+      - sourcePath: "../data/infrastructure-docker/clusterclass-k3s-v1beta2.yaml"
 
   - name: k3s
     type: BootstrapProvider
@@ -83,7 +85,7 @@ providers:
       # is modified
       - name: v9.9.99 # next; use manifest from source files
         value: "../../../bootstrap/config/default"
-        contract: v1beta1
+        contract: v1beta2
         files:
           - sourcePath: "../data/shared/k3s/v1alpha1_provider/metadata.yaml"
             targetName: "metadata.yaml"
