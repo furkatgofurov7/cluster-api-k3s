@@ -84,7 +84,12 @@ func (m *Management) GetWorkloadCluster(ctx context.Context, clusterKey client.O
 	}
 	restConfig.Timeout = 30 * time.Second
 
-	c, err := client.New(restConfig, client.Options{Scheme: scheme.Scheme})
+	httpClient, err := newWorkloadHTTPClient(restConfig)
+	if err != nil {
+		return nil, &RemoteClusterConnectionError{Name: clusterKey.String(), Err: err}
+	}
+
+	c, err := client.New(restConfig, client.Options{Scheme: scheme.Scheme, HTTPClient: httpClient})
 	if err != nil {
 		return nil, &RemoteClusterConnectionError{Name: clusterKey.String(), Err: err}
 	}
@@ -115,7 +120,7 @@ func (m *Management) GetWorkloadCluster(ctx context.Context, clusterKey client.O
 			MinVersion:   tls.VersionTLS12,
 		}
 		tlsConfig.InsecureSkipVerify = true
-		workload.etcdClientGenerator = NewEtcdClientGenerator(restConfig, tlsConfig, m.EtcdDialTimeout, m.EtcdCallTimeout)
+		workload.etcdClientGenerator = NewEtcdClientGenerator(restConfig, httpClient, tlsConfig, m.EtcdDialTimeout, m.EtcdCallTimeout)
 	}
 
 	return workload, nil

@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/pkg/errors"
@@ -37,6 +38,7 @@ import (
 // EtcdClientGenerator generates etcd clients that connect to specific etcd members on particular control plane nodes.
 type EtcdClientGenerator struct {
 	restConfig   *rest.Config
+	httpClient   *http.Client
 	tlsConfig    *tls.Config
 	createClient clientCreator
 	etcdPodMap   *map[string]string
@@ -47,8 +49,9 @@ type clientCreator func(ctx context.Context, endpoint string) (*etcd.Client, err
 var errEtcdNodeConnection = errors.New("failed to connect to etcd node")
 
 // NewEtcdClientGenerator returns a new etcdClientGenerator instance.
-func NewEtcdClientGenerator(restConfig *rest.Config, tlsConfig *tls.Config, etcdDialTimeout, etcdCallTimeout time.Duration) *EtcdClientGenerator {
-	ecg := &EtcdClientGenerator{restConfig: restConfig, tlsConfig: tlsConfig}
+// The httpClient is used for the requests to the API server of the workload cluster, see newWorkloadHTTPClient.
+func NewEtcdClientGenerator(restConfig *rest.Config, httpClient *http.Client, tlsConfig *tls.Config, etcdDialTimeout, etcdCallTimeout time.Duration) *EtcdClientGenerator {
+	ecg := &EtcdClientGenerator{restConfig: restConfig, httpClient: httpClient, tlsConfig: tlsConfig}
 	ecg.createClient = func(ctx context.Context, endpoint string) (*etcd.Client, error) {
 		p := proxy.Proxy{
 			Kind:       "pods",
@@ -70,7 +73,7 @@ func NewEtcdClientGenerator(restConfig *rest.Config, tlsConfig *tls.Config, etcd
 
 func (c *EtcdClientGenerator) findEtcdProxyPod(ctx context.Context, nodeName string) (string, error) {
 	if c.etcdPodMap == nil {
-		clientset, err := kubernetes.NewForConfig(c.restConfig)
+		clientset, err := kubernetes.NewForConfigAndClient(c.restConfig, c.httpClient)
 		if err != nil {
 			return "", errors.Wrap(err, "unable to create client to target cluster")
 		}
