@@ -27,7 +27,7 @@ import (
 	. "github.com/onsi/gomega/gstruct"
 
 	"k8s.io/utils/ptr"
-	clusterv1beta1 "sigs.k8s.io/cluster-api/api/core/v1beta1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	capi_e2e "sigs.k8s.io/cluster-api/test/e2e"
 	"sigs.k8s.io/cluster-api/test/framework"
 	"sigs.k8s.io/cluster-api/util/patch"
@@ -85,10 +85,12 @@ var _ = Describe("When testing clusterctl upgrades using ClusterClass (v0.6.0-re
 			InitWithInfrastructureProviders: []string{fmt.Sprintf(providerDockerPrefix, capiCoreVersion)},
 			// InitWithKubernetesVersion is for the management cluster, WorkloadKubernetesVersion is for the workload cluster.
 			// Hardcoding the versions as later versions of k3s might not be compatible with the older versions of CAPI k3s.
-			InitWithKubernetesVersion:   "v1.32.11",
-			WorkloadKubernetesVersion:   "v1.30.2+k3s2",
-			MgmtFlavor:                  "topology",
-			WorkloadFlavor:              "topology",
+			InitWithKubernetesVersion: "v1.32.11",
+			WorkloadKubernetesVersion: "v1.30.2+k3s2",
+			MgmtFlavor:                "topology",
+			// The workload cluster is created with the previous k3s release, which only has the v1beta1 and
+			// v1beta2 APIs, so it needs the ClusterClass using the v1beta2 APIs.
+			WorkloadFlavor:              "topology-v1beta2",
 			UseKindForManagementCluster: true,
 			InitWithProvidersContract:   "v1beta2",
 			// Configuration for the provider upgrades.
@@ -108,7 +110,7 @@ var _ = Describe("When testing clusterctl upgrades using ClusterClass (v0.6.0-re
 			// The upgrade starts from the latest release of the previous minor
 			// (SSA is supported starting with v0.2.0).
 			PostUpgrade: func(managementClusterProxy framework.ClusterProxy, clusterNamespace, clusterName string) {
-				clusterList := &clusterv1beta1.ClusterList{}
+				clusterList := &clusterv1.ClusterList{}
 				mgmtClient := managementClusterProxy.GetClient()
 
 				if err := mgmtClient.List(ctx, clusterList, client.InNamespace(clusterNamespace)); err != nil {
@@ -120,10 +122,10 @@ var _ = Describe("When testing clusterctl upgrades using ClusterClass (v0.6.0-re
 
 				Byf("Waiting the new controller to reconcile at least once, to set the managed fields with k3s kcpManagerName for all control plane machines.")
 				Eventually(func(g Gomega) {
-					controlPlaneMachineList := &clusterv1beta1.MachineList{}
+					controlPlaneMachineList := &clusterv1.MachineList{}
 					g.Expect(mgmtClient.List(ctx, controlPlaneMachineList, client.InNamespace(clusterNamespace), client.MatchingLabels{
-						clusterv1beta1.MachineControlPlaneLabel: "",
-						clusterv1beta1.ClusterNameLabel:         cluster.Name,
+						clusterv1.MachineControlPlaneLabel: "",
+						clusterv1.ClusterNameLabel:         cluster.Name,
 					})).To(Succeed())
 					for _, m := range controlPlaneMachineList.Items {
 						g.Expect(m.ObjectMeta.ManagedFields).To(ContainElement(MatchFields(IgnoreExtras, Fields{
@@ -148,10 +150,10 @@ var _ = Describe("When testing clusterctl upgrades using ClusterClass (v0.6.0-re
 
 				Byf("Waiting for labels and annotations of all controlplane machines to be updated.")
 				Eventually(func(g Gomega) {
-					controlPlaneMachineList := &clusterv1beta1.MachineList{}
+					controlPlaneMachineList := &clusterv1.MachineList{}
 					g.Expect(mgmtClient.List(ctx, controlPlaneMachineList, client.InNamespace(clusterNamespace), client.MatchingLabels{
-						clusterv1beta1.MachineControlPlaneLabel: "",
-						clusterv1beta1.ClusterNameLabel:         cluster.Name,
+						clusterv1.MachineControlPlaneLabel: "",
+						clusterv1.ClusterNameLabel:         cluster.Name,
 					})).To(Succeed())
 					for _, m := range controlPlaneMachineList.Items {
 						g.Expect(m.ObjectMeta.Labels).NotTo(HaveKey(e2eOldLabelName))
