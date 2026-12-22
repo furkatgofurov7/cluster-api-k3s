@@ -156,6 +156,12 @@ func (r *MachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 		mAnnotations := m.GetAnnotations()
 		delete(mAnnotations, clusterv1.PreTerminateDeleteHookAnnotationPrefix)
+		// The Node has already been drained and its volumes detached before the pre-terminate hook. Without these
+		// annotations the Machine controller drains the Node again on every reconcile until the Machine is gone, and
+		// the requests can hang on the API server of this Node now that its etcd member is removed.
+		// The Machine controller skips both steps in the same way for KubeadmControlPlane Machines.
+		mAnnotations[clusterv1.ExcludeNodeDrainingAnnotation] = ""
+		mAnnotations[clusterv1.ExcludeWaitForNodeVolumeDetachAnnotation] = ""
 		m.SetAnnotations(mAnnotations)
 		if err := patchHelper.Patch(ctx, m); err != nil {
 			return ctrl.Result{}, errors.Wrapf(err, "failed patch machine")
