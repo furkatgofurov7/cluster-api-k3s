@@ -35,14 +35,16 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	bsutil "sigs.k8s.io/cluster-api/bootstrap/util"
 	"sigs.k8s.io/cluster-api/util"
-	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/cluster-api/util/conditions"
 	v1beta1conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
 	"sigs.k8s.io/cluster-api/util/patch"
+	"sigs.k8s.io/cluster-api/util/paused"
 	"sigs.k8s.io/cluster-api/util/predicates"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	kubeyaml "sigs.k8s.io/yaml"
 
@@ -133,9 +135,8 @@ func (r *KThreesConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		return ctrl.Result{}, err
 	}
 
-	if annotations.IsPaused(cluster, config) {
-		log.Info("Reconciliation is paused for this object")
-		return ctrl.Result{}, nil
+	if isPaused, requeue, err := paused.EnsurePausedCondition(ctx, r.Client, cluster, config); err != nil || isPaused || requeue {
+		return ctrl.Result{}, err
 	}
 
 	scope := &Scope{
@@ -193,6 +194,7 @@ func (r *KThreesConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 				bootstrapv1.KThreesConfigReadyCondition,
 				bootstrapv1.KThreesConfigDataSecretAvailableCondition,
 				bootstrapv1.KThreesConfigCertificatesAvailableCondition,
+				clusterv1.PausedCondition,
 			}},
 		}
 		if rerr == nil {
@@ -658,8 +660,36 @@ func (r *KThreesConfigReconciler) SetupWithManager(mgr ctrl.Manager, concurrency
 		WithOptions(controller.Options{
 			MaxConcurrentReconciles: concurrency,
 		}).
-		WithEventFilter(predicates.ResourceNotPaused(mgr.GetScheme(), r.Log)).
+		Watches(
+			&clusterv1.Cluster{},
+			handler.EnqueueRequestsFromMapFunc(r.clusterToKThreesConfigs),
+			builder.WithPredicates(
+				predicates.ClusterPausedTransitionsOrInfrastructureProvisioned(mgr.GetScheme(), r.Log),
+			),
+		).
 		Complete(r)
+}
+
+// clusterToKThreesConfigs maps a Cluster to the KThreesConfigs of that Cluster, so they are reconciled when the
+// Cluster is paused or unpaused, or when its infrastructure is provisioned.
+func (r *KThreesConfigReconciler) clusterToKThreesConfigs(ctx context.Context, o client.Object) []ctrl.Request {
+	cluster, ok := o.(*clusterv1.Cluster)
+	if !ok {
+		r.Log.Error(nil, fmt.Sprintf("Expected a Cluster but got a %T", o))
+		return nil
+	}
+
+	configs := &bootstrapv1.KThreesConfigList{}
+	if err := r.Client.List(ctx, configs, client.InNamespace(cluster.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: cluster.Name}); err != nil {
+		r.Log.Error(err, "Failed to list KThreesConfigs of the Cluster", "cluster", client.ObjectKeyFromObject(cluster))
+		return nil
+	}
+
+	requests := make([]ctrl.Request, 0, len(configs.Items))
+	for i := range configs.Items {
+		requests = append(requests, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&configs.Items[i])})
+	}
+	return requests
 }
 
 // storeBootstrapData creates a new secret with the data passed in as input,
